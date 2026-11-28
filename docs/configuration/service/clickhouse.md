@@ -114,6 +114,8 @@ CREATE TABLE logs.sessions
     network             LowCardinality(String),
     protocol            LowCardinality(String),
     user                String,
+    user_name           String,
+    user_tag            String,
     source_ip           String,
     source_port         UInt16,
     source_mac          String,
@@ -133,6 +135,16 @@ CREATE TABLE logs.sessions
 )
 ENGINE = MergeTree
 ORDER BY (node, start, id)
+```
+
+`user_name` and `user_tag` are the panel display name and tag of `user`, filled by the panel adapter for managed users and empty otherwise. `user` stays the routing identity (panel `user_id`).
+
+Tables created before `user_name` and `user_tag` existed need them added before upgrading, or inserts fail:
+
+```sql
+ALTER TABLE logs.sessions
+    ADD COLUMN IF NOT EXISTS user_name String DEFAULT '' AFTER user,
+    ADD COLUMN IF NOT EXISTS user_tag  String DEFAULT '' AFTER user_name;
 ```
 
 `action` is `allow` or `reject`. `close` is `fin`, `rst`, `timeout`, `reject`, or `drop` when known. Failed inserts are logged as `clickhouse.push_failed`. A full queue logs `clickhouse.dropped`.

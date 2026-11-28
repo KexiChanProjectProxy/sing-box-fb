@@ -32,6 +32,8 @@ type sessionEvent struct {
 	Network      string
 	Protocol     string
 	User         string
+	UserName     string
+	UserTag      string
 	Source       sessionAddr
 	Destination  sessionDest
 	Inbound      string
@@ -150,7 +152,26 @@ func (e sessionEvent) appendArgs() []any {
 		e.Download,
 		e.Close,
 		e.Process,
+		e.UserName,
+		e.UserTag,
 	}
+}
+
+// lookupUser resolves panel display name and tag for the session user.
+// Users outside the panel (or with no directory) resolve to empty strings.
+func lookupUser(directory adapter.ManagedUserDirectory, metadata adapter.InboundContext) adapter.ManagedUserInfo {
+	if directory == nil {
+		return adapter.ManagedUserInfo{}
+	}
+	if info, loaded := directory.LookupManagedUser(metadata.Inbound, metadata.User); loaded {
+		return info
+	}
+	if metadata.UserID != "" && metadata.UserID != metadata.User {
+		if info, loaded := directory.LookupManagedUser(metadata.Inbound, metadata.UserID); loaded {
+			return info
+		}
+	}
+	return adapter.ManagedUserInfo{}
 }
 
 func sessionAddrFrom(addr M.Socksaddr, mac net.HardwareAddr) sessionAddr {

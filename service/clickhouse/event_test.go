@@ -3,6 +3,7 @@ package clickhouse
 import (
 	"net"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,7 +67,7 @@ func TestBuildSessionEventAndAppendArgs(t *testing.T) {
 	require.Equal(t, "gw-01", event.Node)
 	require.Equal(t, int64(15435), event.DurationMs)
 	args := event.appendArgs()
-	require.Len(t, args, 25)
+	require.Len(t, args, 27)
 	require.Equal(t, "gw-01", args[0])
 	require.Equal(t, "sess-1", args[1])
 	require.Equal(t, start, args[2])
@@ -92,6 +93,33 @@ func TestBuildSessionEventAndAppendArgs(t *testing.T) {
 	require.Equal(t, int64(283714), args[22])
 	require.Equal(t, "fin", args[23])
 	require.Equal(t, "/usr/bin/curl", args[24])
+	require.Equal(t, "", args[25])
+	require.Equal(t, "", args[26])
+}
+
+type stubDirectory map[string]map[string]adapter.ManagedUserInfo
+
+func (d stubDirectory) LookupManagedUser(inbound string, user string) (adapter.ManagedUserInfo, bool) {
+	info, loaded := d[inbound][user]
+	return info, loaded
+}
+
+func TestLookupUser(t *testing.T) {
+	directory := stubDirectory{
+		"vless-in": {
+			"u1": {DisplayName: "Alice", Tag: "vip"},
+			"u2": {DisplayName: "李雷"},
+		},
+	}
+	require.Equal(t, adapter.ManagedUserInfo{}, lookupUser(nil, adapter.InboundContext{Inbound: "vless-in", User: "u1"}))
+	require.Equal(t, adapter.ManagedUserInfo{DisplayName: "Alice", Tag: "vip"},
+		lookupUser(directory, adapter.InboundContext{Inbound: "vless-in", User: "u1"}))
+	// Falls back to UserID when User is a different identity.
+	require.Equal(t, adapter.ManagedUserInfo{DisplayName: "李雷"},
+		lookupUser(directory, adapter.InboundContext{Inbound: "vless-in", User: "lilei", UserID: "u2"}))
+	// Scoped per inbound; users outside the panel resolve to empty.
+	require.Equal(t, adapter.ManagedUserInfo{}, lookupUser(directory, adapter.InboundContext{Inbound: "mixed-in", User: "u1"}))
+	require.Equal(t, adapter.ManagedUserInfo{}, lookupUser(directory, adapter.InboundContext{Inbound: "vless-in", User: "local"}))
 }
 
 func TestAppendArgsEmptyChainIsEmptySlice(t *testing.T) {
@@ -185,4 +213,10 @@ func TestParseServerAndInsertQuery(t *testing.T) {
 
 	_, err = buildInsertQuery("logs", "sessions;drop")
 	require.Error(t, err)
+}
+
+func TestInsertColumnsMatchAppendArgs(t *testing.T) {
+	columns := strings.Split(insertColumns, ", ")
+	require.Len(t, sessionEvent{}.appendArgs(), len(columns))
+	require.Equal(t, []string{"user_name", "user_tag"}, columns[len(columns)-2:])
 }

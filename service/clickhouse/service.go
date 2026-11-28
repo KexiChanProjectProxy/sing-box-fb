@@ -42,6 +42,7 @@ type Service struct {
 	logger      log.StructuredLogger
 	options     option.ClickHouseServiceOptions
 	outbound    adapter.OutboundManager
+	users       adapter.ManagedUserDirectory
 	node        string
 	server      string
 	protocol    string
@@ -101,6 +102,7 @@ func NewService(ctx context.Context, logger log.StructuredLogger, tag string, op
 		logger:      logger,
 		options:     options,
 		outbound:    outbound,
+		users:       service.FromContext[adapter.ManagedUserDirectory](ctx),
 		node:        node,
 		server:      server,
 		protocol:    protocol,

@@ -12,6 +12,8 @@ import (
 	"errors"
 	"strings"
 	"sync/atomic"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/internal/paneladapter/client"
@@ -265,9 +267,39 @@ func convertUsers(snapshot *contract.UserSnapshot) []adapter.ManagedUser {
 				Name:     identity,
 				Password: u.Credential.Password,
 			},
+			DisplayName: sanitizeUserLabel(u.Name, maxUserDisplayNameRunes),
+			Tag:         sanitizeUserLabel(u.Tag, maxUserTagRunes),
 		}
 	}
 	return users
+}
+
+const (
+	maxUserDisplayNameRunes = 256
+	maxUserTagRunes         = 64
+)
+
+// sanitizeUserLabel trims s, drops control characters and caps it at
+// maxRunes. The panel already enforces this; the adapter does not trust it
+// for values it writes to the access log.
+func sanitizeUserLabel(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if unicode.IsControl(r) || r == utf8.RuneError {
+			continue
+		}
+		if n == maxRunes {
+			break
+		}
+		b.WriteRune(r)
+		n++
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func routingIdentity(u contract.User) string {

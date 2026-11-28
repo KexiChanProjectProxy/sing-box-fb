@@ -96,7 +96,11 @@ func (s *Service) emit(snapshot sessionSnapshot, start time.Time, end time.Time,
 	snapshot.end = end
 	snapshot.upload = upload
 	snapshot.download = download
-	s.enqueue(buildSessionEvent(id.String(), s.node, snapshot))
+	event := buildSessionEvent(id.String(), s.node, snapshot)
+	user := lookupUser(s.users, snapshot.metadata)
+	event.UserName = user.DisplayName
+	event.UserTag = user.Tag
+	s.enqueue(event)
 }
 
 type connTracker struct {

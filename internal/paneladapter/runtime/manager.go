@@ -22,6 +22,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/service"
 )
 
 // ---------------------------------------------------------------------------
@@ -94,6 +95,7 @@ type Manager struct {
 	logFactory     log.Factory
 	logger         log.ContextLogger
 	factory        BoxFactory
+	users          *userDirectory
 
 	mu        sync.Mutex
 	instance  *box.Box
@@ -130,6 +132,7 @@ func NewManager(fetcher ConfigurationFetcher, s *state.Store, t *traffic.Tracker
 		logFactory:     logFactory,
 		logger:         logFactory.NewLogger("panel/runtime"),
 		factory:        &defaultBoxFactory{logFactory: logFactory, trafficTracker: t},
+		users:          newUserDirectory(),
 	}
 	for _, opt := range opts {
 		opt(m)
@@ -247,7 +250,11 @@ func (m *Manager) ReplaceInboundUsers(tag string, users []adapter.ManagedUser) e
 	if m.instance == nil {
 		return E.New("no running box instance")
 	}
-	return m.instance.ReplaceInboundUsers(tag, users)
+	if err := m.instance.ReplaceInboundUsers(tag, users); err != nil {
+		return err
+	}
+	m.users.replace(tag, users)
+	return nil
 }
 
 // Close shuts down the current Box and releases resources.
@@ -305,8 +312,16 @@ func (m *Manager) applyConfigLocked(ctx context.Context, cfg *contract.Configura
 		}
 	}
 
+	// Forget users of inbounds the new configuration no longer manages.
+	managedTags := make(map[string]struct{}, len(cfg.ManagedInbounds))
+	for _, ib := range cfg.ManagedInbounds {
+		managedTags[ib.Tag] = struct{}{}
+	}
+	m.users.retain(managedTags)
+
 	// Create a new context for the new Box.
 	boxCtx, boxCancel := context.WithCancel(ctx)
+	boxCtx = service.ContextWith[adapter.ManagedUserDirectory](boxCtx, m.users)
 
 	// Create and start the new Box.
 	newInstance, err := m.factory.Create(boxCtx, options)

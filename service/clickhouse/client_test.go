@@ -95,6 +95,7 @@ func TestRoutedConnectionEmitsOnClose(t *testing.T) {
 		logger: log.NewNOPFactory().Logger(),
 		queue:  make(chan sessionEvent, 1),
 		node:   "gw-01",
+		users:  stubDirectory{"mixed-in": {"alice": {DisplayName: "Alice", Tag: "vip"}}},
 	}
 	service.ctx, service.cancel = context.WithCancel(context.Background())
 	left, right := net.Pipe()
@@ -113,6 +114,8 @@ func TestRoutedConnectionEmitsOnClose(t *testing.T) {
 		require.Equal(t, actionAllow, event.Action)
 		require.Equal(t, "gw-01", event.Node)
 		require.Equal(t, "alice", event.User)
+		require.Equal(t, "Alice", event.UserName)
+		require.Equal(t, "vip", event.UserTag)
 		require.Equal(t, "mixed-in", event.Inbound)
 		require.Equal(t, "final", event.Rule)
 		require.Equal(t, "10.0.0.1", event.Source.IP)
