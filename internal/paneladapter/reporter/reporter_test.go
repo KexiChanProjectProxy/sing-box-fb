@@ -177,34 +177,6 @@ func TestComputeBodyHash_DifferentReports(t *testing.T) {
 	}
 }
 
-func TestRemovePendingByHash(t *testing.T) {
-	ts := time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC)
-
-	pendings := []state.PendingReport{
-		{IdempotencyKey: "key1", BodyHash: "hash1", StartedAt: ts, RetryCount: 0},
-		{IdempotencyKey: "key2", BodyHash: "hash2", StartedAt: ts.Add(time.Hour), RetryCount: 1},
-		{IdempotencyKey: "key3", BodyHash: "hash3", StartedAt: ts.Add(2 * time.Hour), RetryCount: 2},
-	}
-
-	result := removePendingByHash(pendings, "hash2", ts.Add(time.Hour))
-	if len(result) != 2 {
-		t.Fatalf("expected 2 remaining, got %d", len(result))
-	}
-	if result[0].BodyHash != "hash1" || result[1].BodyHash != "hash3" {
-		t.Errorf("wrong items remaining: %+v", result)
-	}
-
-	result2 := removePendingByHash(pendings, "nonexistent", ts)
-	if len(result2) != 3 {
-		t.Errorf("expected 3 remaining for non-existent hash, got %d", len(result2))
-	}
-
-	result3 := removePendingByHash(nil, "hash1", ts)
-	if len(result3) != 0 {
-		t.Errorf("expected 0 for nil input, got %d", len(result3))
-	}
-}
-
 func TestNewReporter(t *testing.T) {
 	tracker := newTestTracker()
 	store := newTestStore(t)
@@ -386,11 +358,6 @@ func TestReportNow_RetryReusesIdempotencyKey(t *testing.T) {
 		t.Fatal("pending report should have idempotency key")
 	}
 
-	// Reporter should have the pending report in memory for retry.
-	if r.pendingReport == nil {
-		t.Fatal("reporter should have pending report in memory after 429")
-	}
-
 	// Second attempt — should retry with the same key.
 	err = r.ReportNow(context.Background())
 	if err != nil {
@@ -399,8 +366,9 @@ func TestReportNow_RetryReusesIdempotencyKey(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(keys) != 2 {
-		t.Fatalf("expected 2 keys captured, got %d", len(keys))
+	// The retry is sent first; the second call's own window follows it.
+	if len(keys) != 3 {
+		t.Fatalf("expected 3 keys captured, got %d", len(keys))
 	}
 	if keys[0] != keys[1] {
 		t.Errorf("retry should reuse same idempotency key: %q != %q", keys[0], keys[1])
@@ -412,9 +380,10 @@ func TestReportNow_RetryReusesIdempotencyKey(t *testing.T) {
 	}
 }
 
-// TestReportNow_ConflictPreservesPending verifies that a 409
-// IDEMPOTENCY_CONFLICT preserves the pending report as a hard error.
-func TestReportNow_ConflictPreservesPending(t *testing.T) {
+// TestReportNow_ConflictQuarantinesReport verifies that a 409
+// IDEMPOTENCY_CONFLICT moves the report to the quarantine instead of
+// blocking the queue behind it.
+func TestReportNow_ConflictQuarantinesReport(t *testing.T) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		writeConflictResponse(w)
 	}
@@ -425,14 +394,16 @@ func TestReportNow_ConflictPreservesPending(t *testing.T) {
 
 	r := NewReporter(c, store, tracker, testNodeID, WithSkipEmpty(false))
 
-	err := r.ReportNow(context.Background())
-	if err == nil {
-		t.Fatal("expected error on 409")
+	if err := r.ReportNow(context.Background()); err != nil {
+		t.Fatalf("ReportNow: %v", err)
 	}
 
 	st := store.State()
-	if len(st.PendingReports) != 1 {
-		t.Fatalf("expected 1 pending report after conflict, got %d", len(st.PendingReports))
+	if len(st.PendingReports) != 0 || len(st.QuarantinedReports) != 1 {
+		t.Fatalf("expected the conflicting report in quarantine, got pending=%d quarantined=%d", len(st.PendingReports), len(st.QuarantinedReports))
+	}
+	if st.QuarantinedReports[0].Report == nil {
+		t.Fatal("quarantine lost the report body")
 	}
 }
 
@@ -665,7 +636,7 @@ func TestRecovery_PendingReportsSurviveRestart(t *testing.T) {
 	tracker := newTestTracker()
 
 	startedAt := time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC)
-	endedAt := time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC)
+	endedAt := time.Date(2025, 1, 15, 10, 1, 0, 0, time.UTC)
 	pendingReport := &contract.TrafficReport{
 		StartedAt:             startedAt,
 		EndedAt:               endedAt,
@@ -721,14 +692,14 @@ func TestRecovery_PendingReportsSurviveRestart(t *testing.T) {
 	}
 }
 
-// TestRecovery_ConflictKeepsPending verifies that during recovery,
-// a 409 conflict preserves the pending report.
-func TestRecovery_ConflictKeepsPending(t *testing.T) {
+// TestRecovery_ConflictQuarantinesReport verifies that during recovery,
+// a 409 conflict moves the report to the quarantine.
+func TestRecovery_ConflictQuarantinesReport(t *testing.T) {
 	store := newTestStore(t)
 	tracker := newTestTracker()
 
 	startedAt := time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC)
-	endedAt := time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC)
+	endedAt := time.Date(2025, 1, 15, 10, 1, 0, 0, time.UTC)
 	pendingReport := &contract.TrafficReport{
 		StartedAt:             startedAt,
 		EndedAt:               endedAt,
@@ -772,8 +743,8 @@ func TestRecovery_ConflictKeepsPending(t *testing.T) {
 	}
 
 	st2 := store.State()
-	if len(st2.PendingReports) != 1 {
-		t.Errorf("expected 1 pending report after conflict recovery, got %d", len(st2.PendingReports))
+	if len(st2.PendingReports) != 0 || len(st2.QuarantinedReports) != 1 {
+		t.Errorf("expected conflict in quarantine, got pending=%d quarantined=%d", len(st2.PendingReports), len(st2.QuarantinedReports))
 	}
 }
 
@@ -784,7 +755,7 @@ func TestRecovery_RetryableErrorKeepsPending(t *testing.T) {
 	tracker := newTestTracker()
 
 	startedAt := time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC)
-	endedAt := time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC)
+	endedAt := time.Date(2025, 1, 15, 10, 1, 0, 0, time.UTC)
 	pendingReport := &contract.TrafficReport{
 		StartedAt:             startedAt,
 		EndedAt:               endedAt,
@@ -846,7 +817,7 @@ func TestNoDoubleCountingOnRestart(t *testing.T) {
 	tracker := newTestTracker()
 
 	startedAt := time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC)
-	endedAt := time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC)
+	endedAt := time.Date(2025, 1, 15, 10, 1, 0, 0, time.UTC)
 
 	pendingReport := &contract.TrafficReport{
 		StartedAt:             startedAt,
@@ -913,8 +884,8 @@ func TestRecovery_MultiplePendingReports(t *testing.T) {
 	st := store.State().Clone()
 	for i := 0; i < 2; i++ {
 		report := &contract.TrafficReport{
-			StartedAt:             startedAt.Add(time.Duration(i) * time.Hour),
-			EndedAt:               startedAt.Add(time.Duration(i+1) * time.Hour),
+			StartedAt:             startedAt.Add(time.Duration(i) * time.Minute),
+			EndedAt:               startedAt.Add(time.Duration(i+1) * time.Minute),
 			ConfigurationRevision: "rev-1",
 			Records:               []contract.TrafficRecord{{InboundID: "inbound-1", UserID: "user-1", DownloadBytes: int64(i+1) * 1000}},
 		}
@@ -951,19 +922,33 @@ func TestRecovery_MultiplePendingReports(t *testing.T) {
 	}
 }
 
-func TestRecovery_LegacyMetadataNeverSendsEmptyReport(t *testing.T) {
+// Adapters before 2026-10-04 journaled reports without their body. Such a
+// report can never be sent as it was, so it is set aside, never sent with a
+// fabricated body, and never blocks the traffic behind it.
+func TestRecovery_LegacyMetadataIsQuarantinedWithoutBlocking(t *testing.T) {
 	store := newTestStore(t)
 	st := store.State().Clone()
-	st.PendingReports = []state.PendingReport{{IdempotencyKey: "legacy", BodyHash: "missing", StartedAt: time.Now()}}
+	st.PendingReports = []state.PendingReport{{IdempotencyKey: "legacy", BodyHash: "missing", StartedAt: time.Now().Add(-time.Hour), EndedAt: time.Now().Add(-time.Hour + time.Minute)}}
 	store.SetState(st)
-	called := false
-	server := mockPanelServer(t, func(w http.ResponseWriter, req *http.Request) { called = true; w.WriteHeader(http.StatusCreated) })
-	r := NewReporter(newTestClient(t, server.URL), store, newTestTracker(), testNodeID)
-	if err := r.ReportNow(context.Background()); err == nil {
-		t.Fatal("legacy missing body must block reporting")
+	var calls int
+	var keys []string
+	server := mockPanelServer(t, func(w http.ResponseWriter, req *http.Request) {
+		calls++
+		keys = append(keys, req.Header.Get("Idempotency-Key"))
+		w.WriteHeader(http.StatusCreated)
+	})
+	tracker := newTestTracker()
+	r := NewReporter(newTestClient(t, server.URL), store, tracker, testNodeID)
+	addClockTestBytes(t, tracker, 4096)
+	if err := r.ReportNow(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	if called || len(store.State().PendingReports) != 1 {
-		t.Fatal("legacy report was discarded or sent with fabricated body")
+	if calls != 1 || keys[0] == "legacy" {
+		t.Fatalf("legacy report was sent or fresh traffic blocked: calls=%d keys=%v", calls, keys)
+	}
+	got := store.State()
+	if len(got.PendingReports) != 0 || len(got.QuarantinedReports) != 1 || got.QuarantinedReports[0].Reason != "body_unavailable" || got.QuarantinedReports[0].IdempotencyKey != "legacy" {
+		t.Fatalf("legacy report not quarantined: %+v", got)
 	}
 }
 

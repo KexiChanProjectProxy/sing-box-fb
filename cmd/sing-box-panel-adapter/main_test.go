@@ -469,3 +469,11 @@ func containsSubstr(s, substr string) bool {
 	}
 	return false
 }
+
+func TestTrafficReportIntervalStaysInsidePanelWindow(t *testing.T) {
+	for seconds, want := range map[int]time.Duration{60: time.Minute, 240: 4 * time.Minute, 300: 4 * time.Minute, 3600: 4 * time.Minute} {
+		if got := trafficReportInterval(seconds); got != want {
+			t.Errorf("trafficReportInterval(%d) = %s, want %s", seconds, got, want)
+		}
+	}
+}

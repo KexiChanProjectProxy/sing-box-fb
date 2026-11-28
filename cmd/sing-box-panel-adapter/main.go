@@ -276,7 +276,7 @@ func runAdapter() error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		runPeriodic(adapterCtx, "traffic-report", time.Duration(pollIntervals.TrafficSeconds)*time.Second, logger, func(ctx context.Context) error {
+		runPeriodic(adapterCtx, "traffic-report", trafficReportInterval(pollIntervals.TrafficSeconds), logger, func(ctx context.Context) error {
 			if err := rep.ReportNow(ctx); err != nil {
 				return E.Cause(err, "report traffic")
 			}
@@ -569,6 +569,18 @@ func getStartupConfiguration(panelClient *client.Client, ctx context.Context, lo
 		return cfg, defaultPollIntervals()
 	}
 	return cfg, cfg.PollIntervals
+}
+
+// maxTrafficReportInterval keeps each report window, which also spans the
+// time a cycle spends sending, inside the panel's five-minute limit.
+const maxTrafficReportInterval = 4 * time.Minute
+
+func trafficReportInterval(seconds int) time.Duration {
+	interval := time.Duration(seconds) * time.Second
+	if interval > maxTrafficReportInterval {
+		return maxTrafficReportInterval
+	}
+	return interval
 }
 
 func defaultPollIntervals() contract.PollIntervals {
