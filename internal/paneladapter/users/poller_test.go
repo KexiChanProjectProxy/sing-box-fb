@@ -2,8 +2,10 @@ package users
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -826,6 +828,40 @@ func TestConvertUsers_prefersRuntimeIdentity(t *testing.T) {
 	}
 	if users[0].Name != "019f7b66-60ec-7026-95af-9a9e77237ae5" {
 		t.Fatalf("routing identity = %q, want immutable user_id", users[0].Name)
+	}
+}
+
+func TestConvertUsers_carriesDisplayNameAndTag(t *testing.T) {
+	snap := &contract.UserSnapshot{
+		Users: []contract.User{
+			{UserID: "u1", Name: "  Alice  ", Tag: " 高级会员 ", Credential: contract.Credential{Type: contract.CredentialTypePassword, Password: "p"}},
+			{UserID: "u2", Name: "bob@example.com", Credential: contract.Credential{Type: contract.CredentialTypePassword, Password: "p"}},
+			{UserID: "u3", Name: "c\x00d\ne", Tag: strings.Repeat("标", 70), Credential: contract.Credential{Type: contract.CredentialTypePassword, Password: "p"}},
+		},
+	}
+	users := convertUsers(snap)
+	if users[0].Name != "u1" || users[0].DisplayName != "Alice" || users[0].Tag != "高级会员" {
+		t.Fatalf("user[0] = %+v", users[0])
+	}
+	if users[1].DisplayName != "bob@example.com" || users[1].Tag != "" {
+		t.Fatalf("user[1] = %+v", users[1])
+	}
+	if users[2].DisplayName != "cde" {
+		t.Fatalf("control characters must be dropped, got %q", users[2].DisplayName)
+	}
+	if got := len([]rune(users[2].Tag)); got != 64 {
+		t.Fatalf("tag must be capped at 64 characters, got %d", got)
+	}
+}
+
+func TestUserSnapshotDecodesOptionalTag(t *testing.T) {
+	var snap contract.UserSnapshot
+	body := `{"users":[{"user_id":"u1","name":"Alice","tag":"vip","credential":{"type":"password","password":"p"}},{"user_id":"u2","name":"Bob","credential":{"type":"password","password":"p"}}]}`
+	if err := json.Unmarshal([]byte(body), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Users[0].Tag != "vip" || snap.Users[1].Tag != "" {
+		t.Fatalf("tags = %q, %q", snap.Users[0].Tag, snap.Users[1].Tag)
 	}
 }
 

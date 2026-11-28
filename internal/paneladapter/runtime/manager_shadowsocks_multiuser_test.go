@@ -89,9 +89,12 @@ func TestManagedShadowsocksNetworkAuthenticationAndAccounting(t *testing.T) {
 	if probe(keyA, "/before") == nil {
 		t.Fatal("managed inbound accepted embedded user")
 	}
-	users := []adapter.ManagedUser{{UserID: userA, Name: "alice", Credential: adapter.ManagedUserCredential{Password: keyA}}, {UserID: userB, Name: "bob", Credential: adapter.ManagedUserCredential{Password: keyB}}}
+	users := []adapter.ManagedUser{{UserID: userA, Name: "alice", Credential: adapter.ManagedUserCredential{Password: keyA}, DisplayName: "Alice", Tag: "vip"}, {UserID: userB, Name: "bob", Credential: adapter.ManagedUserCredential{Password: keyB}}}
 	if err := m.ReplaceInboundUsers("ss-managed", users); err != nil {
 		t.Fatal(err)
+	}
+	if info, ok := m.users.LookupManagedUser("ss-managed", "alice"); !ok || info.DisplayName != "Alice" || info.Tag != "vip" {
+		t.Fatalf("user directory not updated after apply: %+v, %v", info, ok)
 	}
 	if err := probe(keyA, "/alice"); err != nil {
 		t.Fatal(err)

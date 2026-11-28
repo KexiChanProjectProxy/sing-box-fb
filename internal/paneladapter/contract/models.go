@@ -178,6 +178,7 @@ type UserSnapshot struct {
 type User struct {
 	UserID          string               `json:"user_id"`
 	Name            string               `json:"name"`
+	Tag             string               `json:"tag,omitempty"` // free-form label, at most 64 characters; omitted when unset
 	RuntimeIdentity *UserRuntimeIdentity `json:"runtime_identity,omitempty"`
 	Credential      Credential           `json:"credential"`
 }

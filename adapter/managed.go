@@ -21,9 +21,28 @@ type ManagedUserCredential struct {
 
 // ManagedUser represents one managed user for an inbound.
 type ManagedUser struct {
-	UserID     string
+	UserID string
+	// Name is the routing identity matched by auth_user (the panel user_id),
+	// not the mutable display name.
 	Name       string
 	Credential ManagedUserCredential
+	// DisplayName and Tag are panel metadata for access logs only.
+	// They never affect authentication or routing.
+	DisplayName string
+	Tag         string
+}
+
+// ManagedUserInfo is the panel metadata of one managed user.
+type ManagedUserInfo struct {
+	DisplayName string
+	Tag         string
+}
+
+// ManagedUserDirectory resolves the user identity seen on a connection
+// (InboundContext.User or UserID) to panel metadata, per inbound tag.
+// Implementations must be safe for concurrent use.
+type ManagedUserDirectory interface {
+	LookupManagedUser(inbound string, user string) (ManagedUserInfo, bool)
 }
 
 // ManagedUserInbound is an inbound that supports managed user replacement.

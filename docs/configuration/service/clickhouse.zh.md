@@ -114,6 +114,8 @@ CREATE TABLE logs.sessions
     network             LowCardinality(String),
     protocol            LowCardinality(String),
     user                String,
+    user_name           String,
+    user_tag            String,
     source_ip           String,
     source_port         UInt16,
     source_mac          String,
@@ -133,6 +135,16 @@ CREATE TABLE logs.sessions
 )
 ENGINE = MergeTree
 ORDER BY (node, start, id)
+```
+
+`user_name` 与 `user_tag` 是 `user` 在面板中的显示名与标签，由面板适配器为受管用户填写，其他情况为空。`user` 仍是路由身份（面板 `user_id`）。
+
+在 `user_name`、`user_tag` 出现之前建的表，升级前需先加列，否则插入失败：
+
+```sql
+ALTER TABLE logs.sessions
+    ADD COLUMN IF NOT EXISTS user_name String DEFAULT '' AFTER user,
+    ADD COLUMN IF NOT EXISTS user_tag  String DEFAULT '' AFTER user_name;
 ```
 
 `action` 为 `allow` 或 `reject`。`close` 在能判断时为 `fin`、`rst`、`timeout`、`reject` 或 `drop`。失败记 `clickhouse.push_failed`。队列满记 `clickhouse.dropped`。
