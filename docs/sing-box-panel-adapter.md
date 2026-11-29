@@ -157,12 +157,26 @@ and reports them to the panel:
 - **Idempotency keys:** Every report includes a stable `Idempotency-Key`
   header. Retries of the same report reuse the exact same key and body to
   prevent double-counting.
-- **Retry behavior:** On transport errors, HTTP 429, or 503, the adapter
-  retries with the same idempotency key and identical body. Live traffic
-  counters are **not** cleared until the report is accepted or durably
-  persisted.
-- **Conflict handling:** A 409 `IDEMPOTENCY_CONFLICT` (same key, different
-  body) is a hard error requiring operator attention.
+- **Queue:** Every cycle journals the traffic since the previous window as
+  one report in the state file before sending it, then sends the queue of
+  unacknowledged reports oldest first (at most 200 reports and 45 seconds
+  per cycle, 20 seconds per request). A new window
+  is journaled every cycle even while older reports wait, so a window never
+  grows past the panel's five-minute limit during an outage. The report
+  interval is capped at four minutes for the same reason.
+- **Retry behavior:** On transport errors, timeouts, 5xx, 401, 403, 429, or any 4xx
+  without a panel ProblemDetails code (a proxy page), the report stays queued
+  and is retried next cycle with the same key and identical body. Sending
+  stops at the first such failure to keep the order, except after a panel
+  500 `INTERNAL_ERROR`, when the reports behind it are still tried.
+- **Quarantine:** A report the panel rejects (400, 404, 409, 413, or 422 with
+  the panel's `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`,
+  `IDEMPOTENCY_CONFLICT`, or `PAYLOAD_TOO_LARGE` code), a report without its
+  journaled body (written by adapters before 2026-10-04), a body that no
+  longer matches its hash, and a window that is not positive or exceeds five
+  minutes move to `quarantined_reports` in the state file with the reason.
+  Quarantined reports keep their exact timestamps and bytes for operator
+  review and never block the reports behind them.
 - **Accounting identity:** Traffic is scoped by the tuple
   `(node_id, inbound_id, user_id)`. The same `user_id` may appear in
   multiple inbounds with different credentials.

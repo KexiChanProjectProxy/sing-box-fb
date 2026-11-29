@@ -17,7 +17,7 @@ func logCachedResponse(logger log.StructuredLogger, ctx context.Context, respons
 	logger.DebugEventContext(ctx, "dns.cache.hit", "cached response", log.String("domain", domain), log.String("rcode", dns.RcodeToString[response.Rcode]), log.Int("ttl", ttl))
 	for _, recordList := range [][]dns.RR{response.Answer, response.Ns, response.Extra} {
 		for _, record := range recordList {
-			logger.InfoEventContext(ctx, "dns.cache.record", "cached record", log.String("record_type", dns.Type(record.Header().Rrtype).String()), log.String("record", FormatQuestion(record.String())))
+			logger.DebugEventContext(ctx, "dns.cache.record", "cached record", log.String("record_type", dns.Type(record.Header().Rrtype).String()), log.String("record", FormatQuestion(record.String())))
 		}
 	}
 }
@@ -30,7 +30,7 @@ func logOptimisticResponse(logger log.StructuredLogger, ctx context.Context, res
 	logger.DebugEventContext(ctx, "dns.cache.optimistic", "optimistic response", log.String("domain", domain), log.String("rcode", dns.RcodeToString[response.Rcode]))
 	for _, recordList := range [][]dns.RR{response.Answer, response.Ns, response.Extra} {
 		for _, record := range recordList {
-			logger.InfoEventContext(ctx, "dns.cache.optimistic.record", "optimistic record", log.String("record_type", dns.Type(record.Header().Rrtype).String()), log.String("record", FormatQuestion(record.String())))
+			logger.DebugEventContext(ctx, "dns.cache.optimistic.record", "optimistic record", log.String("record_type", dns.Type(record.Header().Rrtype).String()), log.String("record", FormatQuestion(record.String())))
 		}
 	}
 }
@@ -43,7 +43,7 @@ func logExchangedResponse(logger log.StructuredLogger, ctx context.Context, resp
 	logger.DebugEventContext(ctx, "dns.response", "exchanged response", log.String("domain", domain), log.String("rcode", dns.RcodeToString[response.Rcode]), log.Uint("ttl", uint(ttl)))
 	for _, recordList := range [][]dns.RR{response.Answer, response.Ns, response.Extra} {
 		for _, record := range recordList {
-			logger.InfoEventContext(ctx, "dns.response.record", "exchanged record", log.String("record_type", dns.Type(record.Header().Rrtype).String()), log.String("record", FormatQuestion(record.String())))
+			logger.DebugEventContext(ctx, "dns.response.record", "exchanged record", log.String("record_type", dns.Type(record.Header().Rrtype).String()), log.String("record", FormatQuestion(record.String())))
 		}
 	}
 }
@@ -56,7 +56,7 @@ func logRefreshedResponse(logger log.StructuredLogger, ctx context.Context, resp
 	logger.DebugEventContext(ctx, "dns.cache.refresh", "refreshed response", log.String("domain", domain), log.String("rcode", dns.RcodeToString[response.Rcode]), log.Uint("ttl", uint(ttl)))
 	for _, recordList := range [][]dns.RR{response.Answer, response.Ns, response.Extra} {
 		for _, record := range recordList {
-			logger.InfoEventContext(ctx, "dns.cache.refresh.record", "refreshed record", log.String("record_type", dns.Type(record.Header().Rrtype).String()), log.String("record", FormatQuestion(record.String())))
+			logger.DebugEventContext(ctx, "dns.cache.refresh.record", "refreshed record", log.String("record_type", dns.Type(record.Header().Rrtype).String()), log.String("record", FormatQuestion(record.String())))
 		}
 	}
 }
