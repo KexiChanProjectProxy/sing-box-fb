@@ -12,6 +12,8 @@ Rows are queued off the data path and flushed with `PrepareBatch` + `Append` + `
 
 Native protocol (`host:9000`) is the default. HTTP (`host:8123`) is optional.
 
+Insert blocks are compressed with ZSTD on both protocols. Over HTTP they are sent with `decompress=1`, which ClickHouse decodes itself, so a reverse proxy in front of it must pass the body through unchanged.
+
 ### Structure
 
 ```json

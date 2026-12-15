@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	ch "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
@@ -182,4 +183,12 @@ func TestEnqueueDropsWhenQueueFull(t *testing.T) {
 		t.Fatal("full queue must drop")
 	default:
 	}
+}
+
+func TestInsertCompressionIsZSTD(t *testing.T) {
+	t.Parallel()
+
+	compression := insertCompression()
+	require.NotNil(t, compression)
+	require.Equal(t, ch.CompressionZSTD, compression.Method)
 }
