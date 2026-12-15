@@ -169,6 +169,7 @@ func (s *Service) openConn() (batchConn, error) {
 			Username: s.options.Username,
 			Password: s.options.Password,
 		},
+		Compression:     insertCompression(),
 		DialContext:     dialPlain,
 		DialTimeout:     5 * time.Second,
 		ReadTimeout:     pushTimeout,
@@ -197,7 +198,6 @@ func (s *Service) openConn() (batchConn, error) {
 			}
 		}
 	} else {
-		chOptions.Compression = &ch.Compression{Method: ch.CompressionLZ4}
 		if tlsConfig != nil {
 			chOptions.DialContext = func(ctx context.Context, addr string) (net.Conn, error) {
 				conn, dialErr := dialPlain(ctx, addr)
@@ -218,6 +218,13 @@ func (s *Service) openConn() (batchConn, error) {
 		return nil, E.Cause(err, "open clickhouse")
 	}
 	return nativeConn{Conn: conn}, nil
+}
+
+// insertCompression compresses insert blocks with ZSTD on both protocols.
+// Over HTTP the blocks are sent with decompress=1, which ClickHouse handles
+// natively; without it clickhouse-go sends HTTP inserts uncompressed.
+func insertCompression() *ch.Compression {
+	return &ch.Compression{Method: ch.CompressionZSTD}
 }
 
 type nativeConn struct {

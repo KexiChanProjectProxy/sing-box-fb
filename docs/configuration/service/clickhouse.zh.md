@@ -12,6 +12,8 @@ ClickHouse 服务把每条 TCP/UDP/TUN 会话写成一行插入 ClickHouse 表�
 
 默认 native 协议（`host:9000`）。可选 HTTP（`host:8123`）。
 
+两种协议的插入数据块都用 ZSTD 压缩。HTTP 下带 `decompress=1` 发送，由 ClickHouse 自己解压，前面的反向代理须原样转发请求体。
+
 ### 结构
 
 ```json
